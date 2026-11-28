@@ -119,26 +119,96 @@ export async function updateProducto(formData: FormData) {
 
   if (error) throw new Error(`No fue posible guardar el producto: ${error.message}`);
 
-  const variantIds = formData.getAll("variant_id").map(String);
-  for (const variantId of variantIds) {
-    const numberValue = (field: string) => {
-      const value = String(formData.get(`variant_${variantId}_${field}`) ?? "").trim();
-      return value ? Number(value) : null;
-    };
-    const { error: variantError } = await supabase
+  if (formData.has("variant_count")) {
+    const variantCount = Number(formData.get("variant_count"));
+    if (!Number.isInteger(variantCount) || variantCount < 0) {
+      throw new Error("La lista de variantes no es válida.");
+    }
+
+    const { data: existingVariants, error: existingVariantsError } = await supabase
       .from("variantes")
-      .update({
-        medida: String(formData.get(`variant_${variantId}_medida`) ?? "").trim() || null,
-        cantidad_unidades: Number(formData.get(`variant_${variantId}_cantidad_unidades`) ?? 0) || null,
+      .select("id")
+      .eq("producto_id", id);
+    if (existingVariantsError) throw new Error(`No fue posible cargar las variantes actuales: ${existingVariantsError.message}`);
+
+    const existingIds = new Set((existingVariants ?? []).map((variant) => variant.id));
+    const retainedIds = new Set<string>();
+    const newVariants: VariantInput[] = [];
+
+    for (let index = 0; index < variantCount; index += 1) {
+      const variantId = String(formData.get(`variant_${index}_id`) ?? "");
+      const numberValue = (field: string) => {
+        const value = String(formData.get(`variant_${index}_${field}`) ?? "").trim();
+        return value ? Number(value) : null;
+      };
+      const variant: VariantInput = {
+        medida: String(formData.get(`variant_${index}_medida`) ?? "").trim() || null,
+        cantidad_unidades: numberValue("cantidad_unidades"),
         precio_bulto: numberValue("precio_bulto"),
         precio_unidad: numberValue("precio_unidad"),
-        precio_kilo: numberValue("precio_kilo"),
         stock: numberValue("stock") ?? 0,
-      })
-      .eq("id", variantId)
-      .eq("producto_id", id);
+        orden: index,
+      };
 
-    if (variantError) throw new Error(`El producto se guardó, pero falló una variante: ${variantError.message}`);
+      if (variantId) {
+        if (!existingIds.has(variantId)) throw new Error("Una de las variantes no pertenece a este producto.");
+        retainedIds.add(variantId);
+        const { error: variantError } = await supabase
+          .from("variantes")
+          .update(variant)
+          .eq("id", variantId)
+          .eq("producto_id", id);
+        if (variantError) throw new Error(`El producto se guardó, pero falló una variante: ${variantError.message}`);
+      } else {
+        const hasValue = Boolean(
+          variant.medida ||
+          variant.cantidad_unidades ||
+          variant.precio_bulto ||
+          variant.precio_unidad ||
+          variant.stock,
+        );
+        if (hasValue) newVariants.push(variant);
+      }
+    }
+
+    if (newVariants.length) {
+      const { error: insertError } = await supabase
+        .from("variantes")
+        .insert(newVariants.map((variant) => ({ ...variant, producto_id: id })));
+      if (insertError) throw new Error(`El producto se guardó, pero no se pudieron agregar las variantes: ${insertError.message}`);
+    }
+
+    const removedIds = [...existingIds].filter((variantId) => !retainedIds.has(variantId));
+    if (removedIds.length) {
+      const { error: deleteError } = await supabase
+        .from("variantes")
+        .delete()
+        .eq("producto_id", id)
+        .in("id", removedIds);
+      if (deleteError) throw new Error(`El producto se guardó, pero no se pudieron eliminar las variantes: ${deleteError.message}`);
+    }
+  } else {
+    const variantIds = formData.getAll("variant_id").map(String);
+    for (const variantId of variantIds) {
+      const numberValue = (field: string) => {
+        const value = String(formData.get(`variant_${variantId}_${field}`) ?? "").trim();
+        return value ? Number(value) : null;
+      };
+      const { error: variantError } = await supabase
+        .from("variantes")
+        .update({
+          medida: String(formData.get(`variant_${variantId}_medida`) ?? "").trim() || null,
+          cantidad_unidades: Number(formData.get(`variant_${variantId}_cantidad_unidades`) ?? 0) || null,
+          precio_bulto: numberValue("precio_bulto"),
+          precio_unidad: numberValue("precio_unidad"),
+          precio_kilo: numberValue("precio_kilo"),
+          stock: numberValue("stock") ?? 0,
+        })
+        .eq("id", variantId)
+        .eq("producto_id", id);
+
+      if (variantError) throw new Error(`El producto se guardó, pero falló una variante: ${variantError.message}`);
+    }
   }
 
   revalidateProducts();

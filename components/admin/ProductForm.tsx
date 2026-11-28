@@ -45,14 +45,19 @@ export default function ProductForm({ mode, product, categories, onSuccess, onCa
     const variants: VariantInput[] = [];
     for (let index = 0; form.has(`variant_${index}_medida`); index += 1) {
       const medida = String(form.get(`variant_${index}_medida`) ?? "").trim();
-      if (!medida && !numberValue(form, `variant_${index}_precio_unidad`)) continue;
+      const cantidadUnidades = Number(form.get(`variant_${index}_cantidad_unidades`) || 0) || null;
+      const precioUnidad = numberValue(form, `variant_${index}_precio_unidad`);
+      const precioBulto = numberValue(form, `variant_${index}_precio_bulto`);
+      const stock = Number(form.get(`variant_${index}_stock`) || 0) || 0;
+      const variantId = String(form.get(`variant_${index}_id`) ?? "") || undefined;
+      if (!variantId && !medida && !cantidadUnidades && !precioUnidad && !precioBulto && !stock) continue;
       variants.push({
-        id: product?.variantes?.[index]?.id,
+        id: variantId,
         medida,
-        cantidad_unidades: Number(form.get(`variant_${index}_cantidad_unidades`) || 0) || null,
-        precio_unidad: numberValue(form, `variant_${index}_precio_unidad`),
-        precio_bulto: numberValue(form, `variant_${index}_precio_bulto`),
-        stock: Number(form.get(`variant_${index}_stock`) || 0) || 0,
+        cantidad_unidades: cantidadUnidades,
+        precio_unidad: precioUnidad,
+        precio_bulto: precioBulto,
+        stock,
         orden: index,
       });
     }
@@ -72,19 +77,19 @@ export default function ProductForm({ mode, product, categories, onSuccess, onCa
         } else if (productId) {
           const update = new FormData();
           update.set("id", productId);
+          update.set("variant_count", String(variants.length));
           update.set("nombre", input.nombre);
           update.set("descripcion", input.descripcion ?? "");
           update.set("categoria_id", input.categoria_id ?? "");
           if (input.activo) update.set("activo", "on");
           if (input.destacado) update.set("destacado", "on");
           variants.forEach((variant, index) => {
-            if (!variant.id) return;
-            update.append("variant_id", variant.id);
-            update.set(`variant_${variant.id}_medida`, variant.medida ?? "");
-            update.set(`variant_${variant.id}_cantidad_unidades`, String(variant.cantidad_unidades ?? ""));
-            update.set(`variant_${variant.id}_precio_unidad`, String(variant.precio_unidad ?? ""));
-            update.set(`variant_${variant.id}_precio_bulto`, String(variant.precio_bulto ?? ""));
-            update.set(`variant_${variant.id}_stock`, String(variant.stock ?? 0));
+            if (variant.id) update.set(`variant_${index}_id`, variant.id);
+            update.set(`variant_${index}_medida`, variant.medida ?? "");
+            update.set(`variant_${index}_cantidad_unidades`, String(variant.cantidad_unidades ?? ""));
+            update.set(`variant_${index}_precio_unidad`, String(variant.precio_unidad ?? ""));
+            update.set(`variant_${index}_precio_bulto`, String(variant.precio_bulto ?? ""));
+            update.set(`variant_${index}_stock`, String(variant.stock ?? 0));
           });
           await updateProducto(update);
         }
